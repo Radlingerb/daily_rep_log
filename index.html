@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Daily Reps</title>
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Daily Reps">
+<style>
+:root{color-scheme:light;--bg:#eef2f5;--card:#fff;--ink:#14232e;--mute:#586a77;--line:#cfd9e0;--go:#0b7a5c;--bar:#8aa6b8;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1a22;--card:#192832;--ink:#e8f0f5;--mute:#9db0bd;--line:#304452;--go:#3fc79c;--bar:#52748a}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0f1a22;--card:#192832;--ink:#e8f0f5;--mute:#9db0bd;--line:#304452;--go:#3fc79c;--bar:#52748a}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.4 -apple-system,system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:16px}
+h1{margin:0;font-size:32px}h2{font-size:22px;margin:28px 0 8px}
+p{color:var(--mute);margin:4px 0 12px}
+input,button,select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:6px 10px}
+.row{display:grid;grid-template-columns:44px 1fr 80px 80px;gap:10px;align-items:center;background:var(--card);padding:10px;border-bottom:1px solid var(--line)}
+.row input{width:100%;text-align:center}
+.row input[type=checkbox]{width:32px;height:32px;min-height:0;accent-color:var(--go)}
+.row{grid-template-columns:32px 1fr 44px 64px 44px 64px;gap:8px}.row input,.row button{padding:4px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.head{background:none;color:var(--mute);font-size:14px;text-align:center}
+svg{width:100%;background:var(--card);border-radius:8px}
+svg text{fill:var(--mute);font-size:12px}
+#legend{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+#legend i{display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:6px}
+#legend [aria-pressed=false]{opacity:.4;text-decoration:line-through}
+</style></head><body><main>
+<h1>Daily Reps</h1>
+<p id="status" role="status">Loading your log…</p>
+<input type="date" id="date" aria-label="Day">
+<p id="score"></p>
+<div class="row head"><span>Met</span><span></span><span></span><span>Done</span><span></span><span>Goal</span></div>
+<div id="rows"></div>
+<div class="bar"><button id="copy" disabled>Copy previous day</button><button id="export" disabled>Export backup</button><button id="import" disabled>Import backup</button><input type="file" id="file" accept=".csv,text/csv" hidden></div>
+<h2>Progress</h2>
+<select id="ex" aria-label="Exercise"></select>
+<select id="span" aria-label="Range"><option value="14">14 days</option><option value="30">30 days</option><option value="90">90 days</option></select>
+<p id="sum"></p>
+<div id="chart"></div>
+<div id="legend"></div>
+</main>
+<script>
+const EX=[["push","Pushups",20],["pull","Pull-ups",5],["crunch","Crunches",30],["squat","Squats",30],["lunge","Lunges",20],["toe","Toe raises",30]];
+const $=id=>document.getElementById(id);
+const iso=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+let goals=Object.fromEntries(EX.map(e=>[e[0],e[2]])),days={},save=null,ready=false;
+$("date").value=iso(new Date());$("date").max=$("date").value;
+$("ex").add(new Option("All, % of goal","pct"));$("ex").add(new Option("All, reps","reps"));
+EX.forEach(([k,n])=>{
+  $("ex").add(new Option(n,k));
+  const r=document.createElement("div");r.className="row";
+  r.innerHTML=`<input type="checkbox" id="c-${k}" aria-label="${n} goal met" disabled><span>${n}</span><button id="m-${k}" aria-label="One fewer ${n}" disabled>−</button><input type="number" inputmode="numeric" min="0" id="r-${k}" aria-label="${n} reps done" disabled><button id="p-${k}" aria-label="One more ${n}" disabled>+</button><input type="number" inputmode="numeric" min="1" id="g-${k}" aria-label="${n} goal" disabled>`;
+  $("rows").append(r);
+  $("r-"+k).onchange=e=>{const v=e.target.value===""?null:Math.max(0,+e.target.value);const g=entry(k).g||goals[k];set(k,{r:v,met:v!==null&&v>=g,g})};
+  for(const [p,step] of [["m-",-1],["p-",1]])$(p+k).onclick=()=>{const i=$("r-"+k);i.value=Math.max(0,(+i.value||0)+step);i.onchange({target:i})};
+  $("c-"+k).onchange=e=>set(k,{...entry(k),met:e.target.checked,g:entry(k).g||goals[k]});
+  $("g-"+k).onchange=e=>{const v=Math.max(1,+e.target.value||1);goals[k]=v;persist("goals",goals);const x=entry(k);if(x.g)set(k,{...x,g:v,met:x.r!=null?x.r>=v:x.met});else render()};
+});
+const entry=k=>(days[$("date").value]||{})[k]||{};
+function set(k,v){const d=$("date").value;days[d]={...days[d],[k]:v};persist("d"+d,days[d]);render()}
+function persist(id,val){if(save)save(id,JSON.parse(JSON.stringify(val)))}
+function render(){
+  let met=0;
+  EX.forEach(([k])=>{const x=entry(k);if(x.met)met++;$("c-"+k).checked=!!x.met;
+    for(const [p,v] of [["r-",x.r??""],["g-",x.g||goals[k]]]){const i=$(p+k);if(i!==document.activeElement)i.value=v}
+    if(ready)["c-","r-","g-","m-","p-"].forEach(p=>$(p+k).disabled=false)});
+  let streak=0;const d=new Date(),full=()=>EX.every(([k])=>((days[iso(d)]||{})[k]||{}).met);
+  if(!full())d.setDate(d.getDate()-1);
+  while(full()){streak++;d.setDate(d.getDate()-1)}
+  $("score").textContent=`${met} of 6 goals met. Streak: ${streak} ${streak===1?"day":"days"}.`;
+  if(ready)$("copy").disabled=$("export").disabled=$("import").disabled=false;
+  chart();
+}
+const COL=["#2f7ed8","#e0662b","#1a9e6e","#a855c7","#d63a5e","#b58900"],hidden=new Set();
+function all(pct){
+  const n=+$("span").value,keys=[];
+  for(let i=n-1;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);keys.push(iso(d))}
+  const series=EX.map(([k],j)=>({c:COL[j],p:hidden.has(k)?[]:keys.map((d,i)=>{const x=(days[d]||{})[k]||{};return x.r==null?null:[i,pct?x.r/(x.g||goals[k])*100:x.r]}).filter(Boolean)}));
+  const max=Math.max(pct?100:10,...series.flatMap(s=>s.p.map(p=>p[1])))*1.15,X=i=>8+i*584/(n-1),Y=v=>190-v/max*180;
+  const lines=series.map(s=>`<polyline fill="none" stroke="${s.c}" stroke-width="3" points="${s.p.map(p=>X(p[0])+","+Y(p[1])).join(" ")}"/>`+s.p.map(p=>`<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="4" fill="${s.c}"/>`).join("")).join("");
+  const guide=pct?`<line x1="0" x2="600" y1="${Y(100)}" y2="${Y(100)}" stroke="var(--ink)" stroke-dasharray="6 5"/><text x="4" y="${Y(100)-5}">Goal (100%)</text>`:`<text x="4" y="14">Top of chart: ${Math.round(max)} reps</text>`;
+  $("chart").innerHTML=`<svg viewBox="0 0 600 210" role="img" aria-label="All exercises">${guide}${lines}<text x="4" y="206">${keys[0].slice(5)}</text><text x="596" y="206" text-anchor="end">Today</text></svg>`;
+  $("sum").textContent="Tap a name below to hide or show its line.";
+  EX.forEach(([k,name],j)=>{const b=document.createElement("button");b.innerHTML=`<i style="background:${COL[j]}"></i>${name}`;b.setAttribute("aria-pressed",!hidden.has(k));b.onclick=()=>{hidden.has(k)?hidden.delete(k):hidden.add(k);chart()};$("legend").append(b)});
+}
+function chart(){
+  $("legend").textContent="";
+  const k=$("ex").value;
+  if(k==="pct"||k==="reps")return all(k==="pct");
+  const n=+$("span").value,list=[];
+  for(let i=n-1;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);const key=iso(d);list.push([key,(days[key]||{})[k]||{}])}
+  const max=Math.max(goals[k],...list.map(l=>Math.max(l[1].r||0,l[1].g||0)))*1.15,w=600/n,y=v=>190-v/max*180;
+  const bars=list.map(([d,x],i)=>(x.r?`<rect x="${i*w+1}" y="${y(x.r)}" width="${w-2}" height="${190-y(x.r)}" fill="var(--${x.met?"go":"bar"})"/>`:"")+(x.met&&!x.r?`<circle cx="${i*w+w/2}" cy="184" r="3" fill="var(--go)"/>`:"")).join("");
+  $("chart").innerHTML=`<svg viewBox="0 0 600 210" role="img" aria-label="Reps per day">${bars}<line x1="0" x2="600" y1="${y(goals[k])}" y2="${y(goals[k])}" stroke="var(--ink)" stroke-dasharray="6 5"/><text x="4" y="${y(goals[k])-5}">Goal ${Number(goals[k])}</text><text x="4" y="206">${list[0][0].slice(5)}</text><text x="596" y="206" text-anchor="end">Today</text></svg>`;
+  const done=list.filter(l=>l[1].r>0);
+  $("sum").textContent=done.length?`Best ${Math.max(...done.map(l=>l[1].r))}, total ${done.reduce((a,l)=>a+l[1].r,0)}, goal met ${list.filter(l=>l[1].met).length} days. Green bars met the goal.`:"Enter reps above and your bars will appear here.";
+}
+$("copy").onclick=()=>{const d=new Date($("date").value+"T12:00");d.setDate(d.getDate()-1);const prev=days[iso(d)]||{};let n=0;
+  EX.forEach(([k])=>{const r=prev[k]&&prev[k].r;if(r!=null&&entry(k).r==null){const g=entry(k).g||goals[k];set(k,{r,g,met:r>=g});n++}});
+  $("status").textContent=n?"Copied from the previous day.":"Nothing to copy from the previous day."};
+$("export").onclick=()=>{
+  const rows=["Date,Exercise,Reps,Goal,Met"];
+  Object.keys(days).sort().forEach(d=>EX.forEach(([k,n])=>{const x=days[d][k];if(x)rows.push([d,n,x.r??"",x.g??"",x.met?"Yes":"No"].join(","))}));
+  const l=document.createElement("a");l.href=URL.createObjectURL(new Blob([rows.join("\n")],{type:"text/csv"}));l.download="daily-reps.csv";document.body.append(l);l.click();l.remove();
+};
+$("import").onclick=()=>$("file").click();
+$("file").onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;let n=0;const touched=new Set();
+  (await f.text()).split(/\r?\n/).slice(1).sort().forEach(line=>{
+    const [d,name,r,g,met]=line.split(","),ex=EX.find(x=>x[1]===name);
+    if(!ex||!/^\d{4}-\d\d-\d\d$/.test(d))return;
+    days[d]={...days[d],[ex[0]]:{r:r===""?null:Math.max(0,+r||0),g:+g>0?+g:goals[ex[0]],met:met==="Yes"}};
+    if(+g>0)goals[ex[0]]=+g;touched.add(d);n++});
+  touched.forEach(d=>persist("d"+d,days[d]));persist("goals",goals);render();
+  $("status").textContent=n?`Imported ${n} entries.`:"No entries found. Choose a daily-reps.csv file.";e.target.value="";
+};
+$("date").onchange=()=>{if(!$("date").value)$("date").value=iso(new Date());render()};
+$("ex").onchange=$("span").onchange=chart;
+function apply(id,v){if(id==="goals")goals={...goals,...v};else days[id.slice(1)]={...v}}
+function local(){
+  try{const s=JSON.parse(localStorage.getItem("reps")||"{}");Object.entries(s).forEach(([i,v])=>apply(i,v))}catch(e){}
+  save=(id,v)=>{try{const s=JSON.parse(localStorage.getItem("reps")||"{}");s[id]=v;localStorage.setItem("reps",JSON.stringify(s))}catch(e){$("status").textContent="Couldn’t save on this device."}};
+  ready=true;$("status").textContent="Saving on this device only.";render();
+}
+local();
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").then(()=>navigator.serviceWorker.ready).then(()=>$("status").textContent="Ready to use offline. Saved on this device.");
+</script></body></html>
