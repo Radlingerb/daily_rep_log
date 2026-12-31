@@ -69,8 +69,8 @@ main:has(#app:not([hidden])) h1{display:none}
 <h1>Daily Reps</h1>
 <div id="pick"><p>Who’s exercising?</p>
 <div class="bar"><button class="who" id="who0" disabled>Person 1</button><button class="who" id="who1" disabled>Person 2</button></div>
-<button id="edit" disabled>Edit names</button>
-<div class="bar" id="names" hidden><input id="n0" maxlength="20" aria-label="First name"><input id="n1" maxlength="20" aria-label="Second name"><button id="savenames">Save names</button></div></div>
+<button id="edit" disabled>Edit names</button> <button id="add" hidden>Add person</button> <button id="help">How to use</button>
+<div class="bar" id="names" hidden><input id="n0" maxlength="20" aria-label="First name"><input id="n1" maxlength="20" aria-label="Second name"><button id="savenames">Save</button></div></div>
 <p id="status" role="status">Loading your log…</p>
 <div id="app" hidden><button id="switch">Switch person</button> <strong id="me"></strong><br>
 <button id="prev" aria-label="Previous day">◀</button> <input type="date" id="date" aria-label="Day"> <button id="next" aria-label="Next day">▶</button>
@@ -112,7 +112,7 @@ EX.forEach(([k,n])=>{
 });
 const START="2026-12-31",DAY1=["crunch","lunge","bridge"],DAY2=["toe","bird","climb"];
 const dayNo=d=>Math.abs(Math.round((Date.parse(d)-Date.parse(START))/864e5))%2+1;
-const active=(k,d)=>d<START||["push","pull","squat"].includes(k)||(dayNo(d)===1?DAY1:DAY2).includes(k);
+const active=(k,d)=>["push","pull","squat"].includes(k)||(dayNo(d)===1?DAY1:DAY2).includes(k)||(d<START&&!!(days[d]||{})[k]);
 const goalFor=(k,d=$("date").value)=>{const h=(goals.h||{})[k]||{},at=Object.keys(h).filter(x=>x<=d).sort().pop();return at?h[at]:goals[k]};
 const entry=k=>(days[$("date").value]||{})[k]||{};
 function set(k,v){const d=$("date").value;days[d]={...days[d],[k]:v};persist("d"+d,days[d]);render()}
@@ -131,10 +131,10 @@ function render(){
   EX.forEach(([k])=>{const x=entry(k);const on=active(k,$("date").value);$("c-"+k).parentNode.style.display=on?"":"none";if(x.met&&on)met++;$("c-"+k).checked=!!x.met;
     for(const [p,v] of [["r-",x.r??""],["g-",x.g||goalFor(k)]]){const i=$(p+k);if(i!==document.activeElement)i.value=v}
     if(ready)["c-","r-","g-","m-","p-"].forEach(p=>$(p+k).disabled=false)});
-  let streak=0;const d=new Date(),full=()=>(iso(d)<START?EX.slice(0,6):EX.filter(([k])=>active(k,iso(d)))).every(([k])=>((days[iso(d)]||{})[k]||{}).met);
+  let streak=0;const d=new Date(),full=()=>[EX.filter(([k])=>active(k,iso(d))),...(iso(d)<START?[EX.slice(0,6)]:[])].some(l=>l.every(([k])=>((days[iso(d)]||{})[k]||{}).met));
   if(!full())d.setDate(d.getDate()-1);
   while(full()){streak++;d.setDate(d.getDate()-1)}
-  const todo=EX.filter(([k])=>active(k,$("date").value)).length-met,day=$("date").value<START?"":" · Day "+dayNo($("date").value);
+  const todo=EX.filter(([k])=>active(k,$("date").value)).length-met,day=" · Day "+dayNo($("date").value);
   $("score").innerHTML=`<span><span style="display:block;font-size:28px">${todo?todo+" to go":"All goals met"}</span><span style="font-size:17px;font-weight:500">${streak}-day streak${day}</span></span>`;
   if(ready)$("export").disabled=$("import").disabled=false;
   EX.forEach(([k])=>$("c-"+k).parentNode.style.setProperty("--p",Math.min(100,(entry(k).r||0)/(entry(k).g||goalFor(k))*100)+"%"));
@@ -266,17 +266,32 @@ const ICON=["M5 12l5 5 9-10","M4 19V5M4 19h16M7 15l4-5 3 3 5-6","M12 4a3 3 0 1 0
 [...$("tabs").children].forEach((b,i)=>b.insertAdjacentHTML("afterbegin",`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[i]}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`));
 let timer;const st=$("status"),fade=()=>{clearTimeout(timer);st.classList.remove("faded");if(/^(Saved|Ready|Your log|Saving on|Imported)/.test(st.textContent))timer=setTimeout(()=>st.classList.add("faded"),3000)};
 new MutationObserver(fade).observe(st,{childList:true});}
+{const box=document.createElement("dialog");document.body.append(box);
+box.innerHTML=`<h2 style="margin-top:0">How to use Daily Reps</h2><ul>
+<li><b>Start:</b> tap your name. Use Add person or Edit names to set up.</li>
+<li><b>Today:</b> enter reps or use − and + (steps of 5). The box checks when you reach the goal. Checking it yourself fills in the goal.</li>
+<li><b>Rotation:</b> pushups, pull-ups and squats are daily. Day 1 adds crunches, lunges and glute bridges. Day 2 adds toe raises, bird dogs and mountain climbers.</li>
+<li><b>Goals:</b> changing one applies from the selected date forward.</li>
+<li><b>Form tips:</b> tap an exercise name.</li>
+<li><b>Dates:</b> use the arrows or tap the date.</li>
+<li><b>Progress:</b> charts, cumulative view and 2027 totals.</li>
+<li><b>Body:</b> log weight and body fat %.</li>
+<li><b>Gear:</b> switch person and ${$("import")?"export or import backups. Your log is stored only on this device, so export as desired":"export your log"}.</li></ul><button>Close</button>`;
+box.onclick=e=>{if(e.target===box||e.target.tagName==="BUTTON")box.close()};$("help").onclick=()=>{box.showModal();box.scrollTop=0};}
+$("rows").insertBefore($("c-squat").parentNode,$("c-crunch").parentNode);
 const DEF={...goals},raw={};let P="";
-const names=()=>raw.names||{a:"Person 1",b:"Person 2"};
+const names=()=>raw.names||{a:"Person 1"};
+const two=()=>!!names().b||Object.keys(raw).some(k=>k.startsWith("b_"));
 function rebuild(){goals={...DEF};days={};body={};
   for(const [id,v] of Object.entries(raw)){if(id==="names"||(id.startsWith("b_")?"b_":"")!==P)continue;const k=id.slice(P.length);if(k==="goals")goals={...goals,...v};else if(k[0]==="m")body[k.slice(1)]={...v};else days[k.slice(1)]={...v}}}
 function apply(id,v){raw[id]=v;rebuild()}
-function showNames(){const n=names();$("who0").textContent=n.a;$("who1").textContent=n.b;$("me").textContent=P?n.b:n.a;["who0","who1","edit"].forEach(i=>$(i).disabled=!ready)}
+function showNames(){const n=names();$("who0").textContent=n.a;$("who1").textContent=n.b||"Person 2";$("me").textContent=P?n.b||"Person 2":n.a;$("who1").hidden=!two();$("add").hidden=two()||!ready;["who0","who1","edit"].forEach(i=>$(i).disabled=!ready)}
 function choose(p){P=p;rebuild();$("date").value=iso(new Date());$("date").max=$("date").value;$("pick").hidden=true;$("app").hidden=false;render()}
 $("who0").onclick=()=>choose("");$("who1").onclick=()=>choose("b_");
 $("switch").onclick=()=>{$("app").hidden=true;$("pick").hidden=false;showNames()};
-$("edit").onclick=()=>{const n=names();$("n0").value=n.a;$("n1").value=n.b;$("names").hidden=false};
-$("savenames").onclick=()=>{const n={a:$("n0").value.trim()||"Person 1",b:$("n1").value.trim()||"Person 2"};persist("names",n);$("names").hidden=true;showNames()};
+$("edit").onclick=()=>{const n=names();$("n0").value=n.a;$("n1").value=n.b||"";$("n1").hidden=!two();$("names").hidden=false};
+$("add").onclick=()=>{$("edit").onclick();$("n1").hidden=false;$("n1").placeholder="New person’s name";$("n1").focus()};
+$("savenames").onclick=()=>{const n={a:$("n0").value.trim()||"Person 1"};if(!$("n1").hidden)n.b=$("n1").value.trim()||"Person 2";persist("names",n);$("names").hidden=true;showNames()};
 function local(){
   try{const s=JSON.parse(localStorage.getItem("reps")||"{}");Object.entries(s).forEach(([i,v])=>apply(i,v))}catch(e){}
   save=(id,v)=>{try{const s=JSON.parse(localStorage.getItem("reps")||"{}");s[id]=v;localStorage.setItem("reps",JSON.stringify(s))}catch(e){$("status").textContent="Couldn’t save on this device."}};
