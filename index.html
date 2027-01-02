@@ -46,7 +46,6 @@ input,button,select{border-radius:14px}
 #score,#tabs [aria-selected=true]{color:#17181c}
 #done{background:var(--card);border:2px solid var(--go);border-radius:22px;padding:16px;margin:0 0 12px;text-align:center}
 @media (prefers-reduced-motion:no-preference){#done:not([hidden]){animation:pop .5s ease-out}@keyframes pop{from{transform:scale(.8);opacity:0}}}
-.how{color:var(--ink);text-decoration:underline;text-decoration-color:var(--go);text-underline-offset:4px;cursor:pointer;padding:10px 0}
 dialog{width:min(92vw,520px);border:0;border-radius:22px;background:var(--card);color:var(--ink);padding:18px}
 dialog::backdrop{background:#0008}
 .poses{display:flex;gap:8px}.poses figure{flex:1;margin:0;text-align:center;font-size:15px}.poses svg{background:var(--bg)}
@@ -65,14 +64,17 @@ main:has(#app:not([hidden])) h1{display:none}
 #status.faded{opacity:0;pointer-events:none}
 #gearbox button{display:block;width:100%;margin-top:10px}
 #app .bar label{flex:1;display:flex;flex-direction:column;gap:4px}
+#workout{width:min(96vw,640px)}
+.wrow{display:grid;grid-template-columns:1fr 124px 70px 44px;gap:6px;margin-bottom:8px}.wrow>*{min-width:0;width:100%}
+#workout input,#workout select{background:var(--bg)}
 </style></head><body><main>
 <h1>Daily Reps</h1>
 <div id="pick"><p>Who’s exercising?</p>
 <div class="bar"><button class="who" id="who0" disabled>Person 1</button><button class="who" id="who1" disabled>Person 2</button></div>
-<button id="edit" disabled>Edit names</button> <button id="add" hidden>Add person</button> <button id="help">How to use</button>
+<button id="edit" disabled>Edit names</button> <button id="add" hidden>Add person</button> <button id="define" disabled>Define workout</button> <button id="help">How to use</button>
 <div class="bar" id="names" hidden><input id="n0" maxlength="20" aria-label="First name"><input id="n1" maxlength="20" aria-label="Second name"><button id="savenames">Save</button></div></div>
 <p id="status" role="status">Loading your log…</p>
-<div id="app" hidden><button id="switch">Switch person</button> <strong id="me"></strong><br>
+<div id="app" hidden><button id="switch">Setup</button> <strong id="me"></strong><br>
 <button id="prev" aria-label="Previous day">◀</button> <input type="date" id="date" aria-label="Day"> <button id="next" aria-label="Next day">▶</button>
 <p id="score"></p>
 <div id="done" role="status" hidden><strong>Day complete! 🎉</strong><p id="quote"></p></div>
@@ -94,26 +96,21 @@ const iso=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
 let goals=Object.fromEntries(EX.map(e=>[e[0],e[2]])),days={},save=null,ready=false;
 $("date").value=iso(new Date());$("date").max=$("date").value;
 $("ex").add(new Option("All, % of goal","pct"));$("ex").add(new Option("All, reps","reps"));$("ex").add(new Option("Cumulative 2027","cum"));
-EX.forEach(([k,n])=>{
-  $("ex").add(new Option(n,k));
+function addRow([k,n]){
   const r=document.createElement("div");r.className="row";
-  r.innerHTML=`<input type="checkbox" id="c-${k}" aria-label="${n} goal met" disabled><span>${n}</span><button id="m-${k}" aria-label="5 fewer ${n}" disabled>−</button><input type="number" inputmode="numeric" min="0" id="r-${k}" aria-label="${n} reps done" disabled><button id="p-${k}" aria-label="5 more ${n}" disabled>+</button><input type="number" inputmode="numeric" min="1" id="g-${k}" aria-label="${n} goal" disabled>`;
+  r.innerHTML=`<input type="checkbox" id="c-${k}" aria-label="${n} goal met" disabled><span>${n}</span><button id="m-${k}" aria-label="5 fewer ${n}" disabled>−</button><input type="number" inputmode="numeric" min="0" id="r-${k}" aria-label="${n} reps done" disabled><button id="p-${k}" aria-label="5 more ${n}" disabled>+</button><input type="number" inputmode="numeric" min="1" id="g-${k}" aria-label="${n} goal" readonly tabindex="-1" disabled>`;
   $("rows").append(r);
   $("r-"+k).onchange=e=>{const v=e.target.value===""?null:Math.max(0,+e.target.value);const g=entry(k).g||goalFor(k);set(k,{r:v,met:v!==null&&v>=g,g})};
   for(const [p,step] of [["m-",-5],["p-",5]])$(p+k).onclick=()=>{const i=$("r-"+k);i.value=Math.max(0,(+i.value||0)+step);i.onchange({target:i})};
   $("c-"+k).onchange=e=>{const {p,...x}=entry(k),g=x.g||goalFor(k),on=e.target.checked;
     if(on&&!(x.r>=g))set(k,{...x,p:x.r??null,r:g,g,met:true});
     else set(k,{...x,r:!on&&p!==undefined?p:x.r??null,g,met:on})};
-  $("g-"+k).onchange=e=>{const v=Math.max(1,+e.target.value||1),from=$("date").value;
-    const h=Object.fromEntries(Object.entries((goals.h||{})[k]||{}).filter(([d])=>d<from));h[from]=v;
-    goals={...goals,h:{...goals.h,[k]:h}};persist("goals",goals);
-    Object.keys(days).filter(d=>d>=from&&days[d][k]).forEach(d=>{const x=days[d][k];days[d]={...days[d],[k]:{...x,g:v,met:x.r!=null?x.r>=v:x.met}};persist("d"+d,days[d])});
-    render()};
-});
+}
+EX.forEach(addRow);
 const START="2026-12-31",DAY1=["crunch","lunge","bridge"],DAY2=["toe","bird","climb"];
 const dayNo=d=>Math.abs(Math.round((Date.parse(d)-Date.parse(START))/864e5))%2+1;
-const active=(k,d)=>["push","pull","squat"].includes(k)||(dayNo(d)===1?DAY1:DAY2).includes(k)||(d<START&&!!(days[d]||{})[k]);
-const goalFor=(k,d=$("date").value)=>{const h=(goals.h||{})[k]||{},at=Object.keys(h).filter(x=>x<=d).sort().pop();return at?h[at]:goals[k]};
+const active=(k,d)=>{const q=planFor(d);if(q){const x=q.list.find(y=>y.k===k);return !!x&&(x.s===0||x.s===dayNo(d))}return ["push","pull","squat"].includes(k)||(dayNo(d)===1?DAY1:DAY2).includes(k)||(d<START&&!!(days[d]||{})[k])};
+const goalFor=(k,d=$("date").value)=>{const q=planFor(d),x=q&&q.list.find(y=>y.k===k);if(x)return x.g;const h=(goals.h||{})[k]||{},at=Object.keys(h).filter(x=>x<=d).sort().pop();return at?h[at]:goals[k]};
 const entry=k=>(days[$("date").value]||{})[k]||{};
 function set(k,v){const d=$("date").value;days[d]={...days[d],[k]:v};persist("d"+d,days[d]);render()}
 function persist(id,val){if(id!=="names")id=P+id;const v=JSON.parse(JSON.stringify(val));raw[id]=v;if(save)save(id,v)}
@@ -127,11 +124,15 @@ function render(){
   bodyRender();
   $("next").disabled=$("date").value>=$("date").max;
   showNames();
+  [...$("rows").children].forEach(r=>r.style.display="none");
+  const q=planFor($("date").value),order=q?[...q.list].sort((a,b)=>!!a.s-!!b.s).map(x=>x.k):["push","pull","squat","crunch","lunge","toe","bridge","bird","climb"];
+  if($("rows").dataset.o!==order.join()){$("rows").dataset.o=order.join();order.forEach(k=>{if($("c-"+k))$("rows").append($("c-"+k).parentNode)})}
+  EX.forEach(([k])=>$("c-"+k).nextElementSibling.textContent=nameOf(k,$("date").value));
   let met=0;
   EX.forEach(([k])=>{const x=entry(k);const on=active(k,$("date").value);$("c-"+k).parentNode.style.display=on?"":"none";if(x.met&&on)met++;$("c-"+k).checked=!!x.met;
     for(const [p,v] of [["r-",x.r??""],["g-",x.g||goalFor(k)]]){const i=$(p+k);if(i!==document.activeElement)i.value=v}
     if(ready)["c-","r-","g-","m-","p-"].forEach(p=>$(p+k).disabled=false)});
-  let streak=0;const d=new Date(),full=()=>[EX.filter(([k])=>active(k,iso(d))),...(iso(d)<START?[EX.slice(0,6)]:[])].some(l=>l.every(([k])=>((days[iso(d)]||{})[k]||{}).met));
+  let streak=0;const d=new Date(),full=()=>[EX.filter(([k])=>active(k,iso(d))),...(iso(d)<START?[EX.slice(0,6)]:[])].some(l=>l.length&&l.every(([k])=>((days[iso(d)]||{})[k]||{}).met));
   if(!full())d.setDate(d.getDate()-1);
   while(full()){streak++;d.setDate(d.getDate()-1)}
   const todo=EX.filter(([k])=>active(k,$("date").value)).length-met,day=" · Day "+dayNo($("date").value);
@@ -139,19 +140,19 @@ function render(){
   if(ready)$("export").disabled=$("import").disabled=false;
   EX.forEach(([k])=>$("c-"+k).parentNode.style.setProperty("--p",Math.min(100,(entry(k).r||0)/(entry(k).g||goalFor(k))*100)+"%"));
   const list=EX.filter(([k])=>active(k,$("date").value)),n=Math.abs(Math.round(Date.parse($("date").value)/864e5));
-  $("done").hidden=!(ready&&list.every(([k])=>entry(k).met));
+  $("done").hidden=!(ready&&list.length&&list.every(([k])=>entry(k).met));
   const m=list.filter(([k])=>entry(k).met).length;$("score").dataset.n=m+"/"+list.length;$("score").style.setProperty("--r",m/list.length*100+"%");
   $("dlabel").textContent=new Date($("date").value+"T12:00").toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"});
   $("quote").textContent=Q1[n%Q1.length]+" "+Q2[n%Q2.length];
   chart();
 }
 const SH=["M-5 0a5 5 0 1 0 10 0a5 5 0 1 0-10 0","M-5-5h10v10h-10z","M0-6L6 5H-6z","M0-7L6 0L0 7L-6 0z","M-2-6h4v4h4v4h-4v4h-4v-4h-4v-4h4z","M0-7L2-2H7L3 1L5 6L0 3L-5 6L-3 1L-7-2H-2z","M-6-5H6L0 7z","M-6-4L-4-6L0-2L4-6L6-4L2 0L6 4L4 6L0 2L-4 6L-6 4L-2 0z","M-3-6H3L7 0L3 6H-3L-7 0z"];
-const mark=(j,x,y)=>`<path d="${SH[j]}" transform="translate(${x} ${y})" fill="${COL[j]}"/>`;
+const mark=(j,x,y)=>`<path d="${SH[j%9]}" transform="translate(${x} ${y})" fill="${COL[j%9]}"/>`;
 const COL=["#2f7ed8","#e0662b","#1a9e6e","#a855c7","#d63a5e","#b58900","#0f8f9e","#8d5b3f","#6b7280"],hidden=new Set();
 function all(pct){
   const n=+$("span").value,keys=[];
   for(let i=n-1;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);keys.push(iso(d))}
-  const series=EX.map(([k],j)=>({c:COL[j],p:hidden.has(k)?[]:keys.map((d,i)=>{const x=(days[d]||{})[k]||{};return x.r==null?null:[i,pct?x.r/(x.g||goalFor(k,d))*100:x.r]}).filter(Boolean)}));
+  const series=EX.map(([k],j)=>({c:COL[j%9],p:hidden.has(k)?[]:keys.map((d,i)=>{const x=(days[d]||{})[k]||{};return x.r==null?null:[i,pct?x.r/(x.g||goalFor(k,d))*100:x.r]}).filter(Boolean)}));
   const max=Math.max(pct?100:10,...series.flatMap(s=>s.p.map(p=>p[1])))*1.15,X=i=>8+i*584/(n-1),Y=v=>190-v/max*180;
   const lines=series.map((s,j)=>`<polyline fill="none" stroke="${s.c}" stroke-width="3" points="${s.p.map(p=>X(p[0])+","+Y(p[1])).join(" ")}"/>`+s.p.map(p=>mark(j,X(p[0]),Y(p[1]))).join("")).join("");
   const guide=pct?`<line x1="0" x2="600" y1="${Y(100)}" y2="${Y(100)}" stroke="var(--ink)" stroke-dasharray="6 5"/><text x="4" y="${Y(100)-5}">Goal (100%)</text>`:`<text x="4" y="14">Top of chart: ${Math.round(max)} reps</text>`;
@@ -166,7 +167,7 @@ function cum(){
   if(!keys.length){$("chart").innerHTML="";$("sum").textContent="Cumulative totals start on January 1, 2027.";return}
   const series=EX.map(([k])=>{let a=0;return keys.map(d=>a+=((days[d]||{})[k]||{}).r||0)});
   const max=Math.max(10,...series.filter((v,j)=>!hidden.has(EX[j][0])).map(v=>v[v.length-1]))*1.1,X=i=>8+i*584/Math.max(1,keys.length-1),Y=v=>190-v/max*180;
-  const lines=series.map((v,j)=>hidden.has(EX[j][0])?"":`<polyline fill="none" stroke="${COL[j]}" stroke-width="3" points="${v.map((y,i)=>X(i)+","+Y(y)).join(" ")}"/>`+mark(j,X(v.length-1),Y(v[v.length-1]))).join("");
+  const lines=series.map((v,j)=>hidden.has(EX[j][0])?"":`<polyline fill="none" stroke="${COL[j%9]}" stroke-width="3" points="${v.map((y,i)=>X(i)+","+Y(y)).join(" ")}"/>`+mark(j,X(v.length-1),Y(v[v.length-1]))).join("");
   $("chart").innerHTML=`<svg viewBox="0 0 600 210" role="img" aria-label="Cumulative reps in 2027">${lines}<text x="4" y="14">Top of chart: ${Math.round(max)} reps</text><text x="4" y="206">Jan 1</text><text x="596" y="206" text-anchor="end">${keys[keys.length-1].slice(5)}</text></svg>`;
   $("sum").textContent="Running total of reps since January 1, 2027. Tap a name below to hide or show its line.";
   EX.forEach(([k,name],j)=>{const b=document.createElement("button");b.innerHTML=`<svg class="key" viewBox="-8 -8 16 16" aria-hidden="true">${mark(j,0,0)}</svg>${name}`;b.setAttribute("aria-pressed",!hidden.has(k));b.onclick=()=>{hidden.has(k)?hidden.delete(k):hidden.add(k);chart()};$("legend").append(b)});
@@ -191,7 +192,7 @@ function chart(){
 $("export").onclick=()=>{
   const rows=["Date,Exercise,Reps,Goal,Met"];
   Object.keys(days).sort().forEach(d=>EX.forEach(([k,n])=>{const x=days[d][k];if(x)rows.push([d,n,x.r??"",x.g??"",x.met?"Yes":"No"].join(","))}));
-  rows.push("#settings,"+JSON.stringify({names:names(),goals}));
+  rows.push("#settings,"+JSON.stringify({names:names(),goals,plan}));
   const BM=[["w","Weight"],["f","Body fat %"]];
   Object.keys(body).sort().forEach(d=>BM.forEach(([k,n])=>{if(body[d][k]!=null)rows.push([d,n,body[d][k],"",""].join(","))}));
   const l=document.createElement("a");l.href=URL.createObjectURL(new Blob([rows.join("\n")],{type:"text/csv"}));l.download="daily-reps-"+$("me").textContent+".csv";document.body.append(l);l.click();l.remove();
@@ -200,8 +201,8 @@ $("import").onclick=()=>$("file").click();
 $("file").onchange=async e=>{
   const f=e.target.files[0];if(!f)return;let n=0,set_=null;const touched=new Set();
   (await f.text()).split(/\r?\n/).slice(1).sort().forEach(line=>{
-    if(line.startsWith("#settings,")){try{set_=JSON.parse(line.slice(10))}catch(x){}return}
-    const [d,name,r,g,met]=line.split(","),ex=EX.find(x=>x[1]===name);
+    if(line.startsWith("#settings,")){try{set_=JSON.parse(line.slice(10));if(set_.plan&&set_.plan.length){persist("plan",{v:set_.plan});rebuild()}}catch(x){}return}
+    const [d,name,r,g,met]=line.split(","),ex=EX.find(x=>x[1]===name)||EX.find(x=>plan.some(v=>v.list.some(y=>y.k===x[0]&&y.n===name)));
     const mk={"Weight":"w","Body fat %":"f"}[name];
     if(mk&&/^\d{4}-\d\d-\d\d$/.test(d)&&+r>0){body[d]={...body[d],[mk]:+r};persist("m"+d,body[d]);n++;return}
     if(!ex||!/^\d{4}-\d\d-\d\d$/.test(d))return;
@@ -238,22 +239,6 @@ bodyRender=()=>{const x=body[$("bdate").value]||{};
   $("bcharts").innerHTML=plot("w","Weight"," lb")+plot("f","Body fat","%")};
 for(const [id,k,max] of [["bw","w",2000],["bf","f",100]])$(id).onchange=e=>{const d=$("bdate").value,t=e.target.value,v=t===""?null:Math.min(max,Math.max(0,+t));persist("m"+d,{...body[d],[k]:v});rebuild();bodyRender()};
 $("bdate").onchange=()=>{if(!$("bdate").value)$("bdate").value=iso(new Date());bodyRender()};$("bspan").onchange=()=>bodyRender();}
-{const HOW={
-push:[[80,35,"M15 68L72 42V68"],[82,54,"M15 68L72 60L60 52L72 68"],["Hands a bit wider than shoulders","Keep a straight line from head to heels","Lower your chest, then press up"]],
-pull:[[50,30,"M20 8H80M38 8L50 40L62 8M50 37V55L44 74M50 55L56 74"],[50,4,"M20 8H80M38 8L34 22L50 18L66 22L62 8M50 11V36L44 56M50 36L56 56"],["Start with arms straight","Pull until your chin clears the bar","Lower slowly without swinging"]],
-crunch:[[18,64,"M24 68H52L66 48L78 70"],[30,48,"M34 54L52 68L66 48L78 70"],["Knees bent, feet flat","Lift shoulders using your abs","Don’t pull on your neck"]],
-squat:[[50,12,"M50 19V46L46 70M50 46L55 70M50 27L68 34"],[54,26,"M52 33L40 54L62 54L54 70M50 38L76 38"],["Feet about shoulder width","Sit back and down, chest up","Knees track over your toes"]],
-lunge:[[50,12,"M50 19V44L46 70M50 44L55 70"],[50,24,"M50 31V52L70 52V70M50 52L36 68L20 70"],["Take a long step forward","Lower until both knees bend near 90°","Push through the front foot to return"]],
-toe:[[48,14,"M48 21V70H60"],[48,6,"M48 13V63L60 70"],["Stand tall, feet hip width","Rise onto the balls of your feet","Lower slowly; hold a wall if needed"]],
-bridge:[[16,64,"M22 68H50L64 48L72 70"],[16,64,"M22 68L50 46H68L72 70"],["Knees bent, feet flat","Squeeze glutes and lift your hips","Don’t arch your lower back"]],
-bird:[[80,36,"M72 42H38V70H22M72 42V70"],[80,36,"M6 38L38 42H72L96 34M72 42V70M38 42V70H22"],["Start on hands and knees","Reach opposite arm and leg","Keep hips level, then switch"]],
-climb:[[80,35,"M15 68L72 42V68"],[80,35,"M15 68L45 55L72 42V68M45 55L62 60L52 70"],["Start in a pushup position","Drive one knee toward your chest","Switch legs, keeping hips low"]]};
-const box=document.createElement("dialog");document.body.append(box);
-box.onclick=e=>{if(e.target===box||e.target.tagName==="BUTTON")box.close()};
-const pic=([x,y,d],label)=>`<figure><svg viewBox="0 -6 100 84" role="img" aria-label="${label} position"><path d="M2 75H98" stroke="var(--line)" fill="none"/><circle cx="${x}" cy="${y}" r="6" fill="var(--ink)"/><path d="${d}" fill="none" stroke="var(--ink)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg><figcaption>${label}</figcaption></figure>`;
-EX.forEach(([k,name])=>{const el=$("c-"+k).nextElementSibling;el.className="how";el.tabIndex=0;el.setAttribute("role","button");
-  el.onclick=()=>{const [a,b,tips]=HOW[k];box.innerHTML=`<h2 style="margin-top:0">${name}</h2><div class="poses">${pic(a,"Start")}${pic(b,"Move")}</div><ol>${tips.map(t=>`<li>${t}</li>`).join("")}</ol><button>Close</button>`;box.showModal()};
-  el.onkeydown=e=>{if(e.key==="Enter")el.onclick()}});}
 {const app=$("app"),el=(tag,cls)=>{const e=document.createElement(tag);e.className=cls||"";return e};
 const top=el("div","top"),who=$("me"),gear=el("button");gear.id="gear";gear.textContent="⚙︎";gear.setAttribute("aria-label","Settings");top.append(who,gear);
 const dates=el("div","dates"),wrap=el("span","dwrap"),label=el("span");label.id="dlabel";
@@ -268,24 +253,50 @@ let timer;const st=$("status"),fade=()=>{clearTimeout(timer);st.classList.remove
 new MutationObserver(fade).observe(st,{childList:true});}
 {const box=document.createElement("dialog");document.body.append(box);
 box.innerHTML=`<h2 style="margin-top:0">How to use Daily Reps</h2><ul>
-<li><b>Start:</b> tap your name. Use Add person or Edit names to set up.</li>
-<li><b>Today:</b> enter reps or use − and + (steps of 5). The box checks when you reach the goal. Checking it yourself fills in the goal.</li>
-<li><b>Rotation:</b> pushups, pull-ups and squats are daily. Day 1 adds crunches, lunges and glute bridges. Day 2 adds toe raises, bird dogs and mountain climbers.</li>
-<li><b>Goals:</b> changing one applies from the selected date forward.</li>
-<li><b>Form tips:</b> tap an exercise name.</li>
+<li><b>Start:</b> tap your name to log.</li>
+<li><b>Setup screen:</b> edit names, add a person, or tap Define workout.</li>
+<li><b>Define workout:</b> name each exercise, choose Every day, Day 1 or Day 2, and set its target. Changes apply from today forward; past days stay as they were.</li>
+<li><b>Today:</b> enter reps or use − and + (steps of 5). The box checks when you reach the target. Days 1 and 2 alternate.</li>
 <li><b>Dates:</b> use the arrows or tap the date.</li>
 <li><b>Progress:</b> charts, cumulative view and 2027 totals.</li>
 <li><b>Body:</b> log weight and body fat %.</li>
-<li><b>Gear:</b> switch person and ${$("import")?"export or import backups. Your log is stored only on this device, so export as desired":"export your log"}.</li></ul><button>Close</button>`;
+<li><b>Gear:</b> Setup and ${$("import")?"export or import backups. Your log is stored only on this device, so export as desired":"export your log"}.</li></ul><button>Close</button>`;
 box.onclick=e=>{if(e.target===box||e.target.tagName==="BUTTON")box.close()};$("help").onclick=()=>{box.showModal();box.scrollTop=0};}
 $("rows").insertBefore($("c-squat").parentNode,$("c-crunch").parentNode);
+let plan=[];
+const planFor=d=>[...plan].reverse().find(x=>x.from<=d);
+const ORIG=EX.slice(),nameOf=(k,d)=>{const q=planFor(d),x=q&&q.list.find(y=>y.k===k);return x?x.n:(ORIG.find(e=>e[0]===k)||EX.find(e=>e[0]===k))[1]};
+function sync(){
+  const own=new Map();plan.forEach(v=>v.list.forEach(x=>own.set(x.k,x)));
+  EX.splice(0,EX.length,...ORIG.map(e=>[...e]),...[...own.values()].filter(x=>!ORIG.some(e=>e[0]===x.k)).map(x=>[x.k,x.n,x.g]));
+  EX.forEach(e=>{if(own.has(e[0]))e[1]=own.get(e[0]).n;if(goals[e[0]]==null)goals[e[0]]=e[2];if(!$("c-"+e[0]))addRow(e)});
+  const sel=$("ex"),cur=sel.value;[...sel.options].forEach(o=>{if(!["pct","reps","cum"].includes(o.value))o.remove()});
+  EX.forEach(([k,n])=>sel.add(new Option(n,k)));if([...sel.options].some(o=>o.value===cur))sel.value=cur}
+{const box=document.createElement("dialog");box.id="workout";document.body.append(box);
+box.innerHTML=`<h2 style="margin-top:0">Define workout</h2><select id="wwho" aria-label="Person"></select><p>Changes apply from today forward.</p><div id="wlist"></div><button id="wadd">+ Add exercise</button><p id="werr" role="alert"></p><button id="wsave">Save</button> <button id="wcancel">Cancel</button>`;
+const line=x=>{const r=document.createElement("div");r.className="wrow";r.dataset.k=x.k;
+  r.innerHTML=`<input class="wn" maxlength="30" aria-label="Exercise name" placeholder="Exercise name"><select class="ws" aria-label="How often"><option value="0">Every day</option><option value="1">Day 1</option><option value="2">Day 2</option></select><input class="wg" type="number" inputmode="numeric" min="1" aria-label="Target reps"><button aria-label="Remove exercise">✕</button>`;
+  r.querySelector(".wn").value=x.n;r.querySelector(".ws").value=x.s;r.querySelector(".wg").value=x.g;r.querySelector("button").onclick=()=>r.remove();$("wlist").append(r)};
+const load=()=>{rebuild();const t=iso(new Date()),q=planFor(t);$("wlist").textContent="";$("werr").textContent="";
+  (q?q.list:["push","pull","squat","crunch","lunge","bridge","toe","bird","climb"].map(k=>({k,n:nameOf(k,t),s:["push","pull","squat"].includes(k)?0:DAY1.includes(k)?1:2,g:goalFor(k,t)}))).forEach(line)};
+$("define").onclick=()=>{const n=names();$("wwho").textContent="";$("wwho").add(new Option(n.a,""));if(two())$("wwho").add(new Option(n.b||"Person 2","b_"));$("wwho").hidden=!two();P=$("wwho").value;load();box.showModal();box.scrollTop=0};
+$("wwho").onchange=()=>{P=$("wwho").value;load()};
+$("wadd").onclick=()=>line({k:"x"+Date.now().toString(36),n:"",s:0,g:10});
+$("wcancel").onclick=()=>box.close();
+$("wsave").onclick=()=>{const list=[...$("wlist").children].map(r=>({k:r.dataset.k,n:r.querySelector(".wn").value.replace(/[,<>&"]/g," ").trim(),s:+r.querySelector(".ws").value,g:Math.max(1,Math.round(+r.querySelector(".wg").value)||1)}));
+  const low=list.map(x=>x.n.toLowerCase());
+  if(list.some(x=>!x.n)||new Set(low).size<low.length){$("werr").textContent="Give each exercise its own name.";return}
+  if(![1,2].every(d=>list.some(x=>!x.s||x.s===d))){$("werr").textContent="Day 1 and Day 2 each need at least one exercise.";return}
+  const t=iso(new Date());persist("plan",{v:[...plan.filter(v=>v.from<t),{from:t,list}]});rebuild();
+  Object.keys(days).filter(d=>d>=t).forEach(d=>{let hit=false;list.forEach(x=>{const e=days[d][x.k];if(e){days[d][x.k]={...e,g:x.g,met:e.r!=null?e.r>=x.g:e.met};hit=true}});if(hit)persist("d"+d,days[d])});
+  box.close()};}
 const DEF={...goals},raw={};let P="";
 const names=()=>raw.names||{a:"Person 1"};
 const two=()=>!!names().b||Object.keys(raw).some(k=>k.startsWith("b_"));
-function rebuild(){goals={...DEF};days={};body={};
-  for(const [id,v] of Object.entries(raw)){if(id==="names"||(id.startsWith("b_")?"b_":"")!==P)continue;const k=id.slice(P.length);if(k==="goals")goals={...goals,...v};else if(k[0]==="m")body[k.slice(1)]={...v};else days[k.slice(1)]={...v}}}
+function rebuild(){goals={...DEF};days={};body={};plan=[];
+  for(const [id,v] of Object.entries(raw)){if(id==="names"||(id.startsWith("b_")?"b_":"")!==P)continue;const k=id.slice(P.length);if(k==="goals")goals={...goals,...v};else if(k==="plan")plan=v.v||[];else if(k[0]==="m")body[k.slice(1)]={...v};else days[k.slice(1)]={...v}}sync()}
 function apply(id,v){raw[id]=v;rebuild()}
-function showNames(){const n=names();$("who0").textContent=n.a;$("who1").textContent=n.b||"Person 2";$("me").textContent=P?n.b||"Person 2":n.a;$("who1").hidden=!two();$("add").hidden=two()||!ready;["who0","who1","edit"].forEach(i=>$(i).disabled=!ready)}
+function showNames(){const n=names();$("who0").textContent=n.a;$("who1").textContent=n.b||"Person 2";$("me").textContent=P?n.b||"Person 2":n.a;$("who1").hidden=!two();$("add").hidden=two()||!ready;["who0","who1","edit","define"].forEach(i=>$(i).disabled=!ready)}
 function choose(p){P=p;rebuild();$("date").value=iso(new Date());$("date").max=$("date").value;$("pick").hidden=true;$("app").hidden=false;render()}
 $("who0").onclick=()=>choose("");$("who1").onclick=()=>choose("b_");
 $("switch").onclick=()=>{$("app").hidden=true;$("pick").hidden=false;showNames()};
